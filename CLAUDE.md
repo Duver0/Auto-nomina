@@ -29,16 +29,16 @@ Two parallel tracks exist in this repo:
 
 **2. GitHub Pages PWA (`docs/`)** — static password-protected page that lets users download the latest PDFs from a mobile browser.
 
-- `docs/index.html` — password gate using a JS hash check (djb2-style). Correct password reveals download links.
-- `docs/downloads/` — PDFs committed here by the CI workflow after each run.
-- `docs/sw.js` + `docs/manifest.json` — service worker and manifest for PWA install.
+- `index.html` — password gate: derives an AES key from the password (PBKDF2), checks it against the verifier in `manifest.json`, and decrypts files in the browser. The page never contains the password.
+- `docs/downloads/` — encrypted PDFs (`.pdf.enc`) committed by CI. Never commit plaintext PDFs: the repo is public.
+- `sw.js` + `docs/manifest.json` — service worker and manifest for PWA install.
 
 ## CI Workflow
 
-`.github/workflows/descargar-nomina.yml` runs every Monday at 09:00 UTC (and on manual dispatch). It downloads PDFs to `output/`, copies them to `downloads/`, then commits and pushes. Requires `NOMINA_USERNAME` and `NOMINA_PASSWORD` repository secrets.
+`.github/workflows/descargar-nomina.yml` runs every Monday at 09:00 UTC (and on manual dispatch). It downloads the payslips missing from the last 4 months to `output/`, encrypts them with `src/presentation/cli/publicar.js` into `docs/downloads/`, then commits and pushes. Requires the `NOMINA_USERNAME`, `NOMINA_PASSWORD` and `NOMINA_HTML_PASSWORD` secrets. The runner is pinned to `ubuntu-24.04` because Playwright 1.59 does not support 26.04.
 
 ## Key Notes
 
 - The `.ts` files in `src/` are a DDD refactor skeleton — they are not compiled or used in production. The active script is the plain JS `descargar.js`.
 - PDF filenames follow `nomina{1|2}-{mes}-{año}.pdf` pattern, derived from the dropdown text on the portal.
-- The `docs/index.html` password hash (`_0x4a`) is obfuscated but is a djb2 hash of the real password — changing the password means recomputing this hash and updating that variable.
+- To change the web password, follow "Cambiar la contraseña de la web" in `README.md`.

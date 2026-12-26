@@ -8,7 +8,6 @@
   <meta name="theme-color" content="#1a5f2a">
   <title>Descargar Nómina - PSP</title>
   <link rel="stylesheet" href="css/styles.css">
-  <script src="js/config.js"></script>
 </head>
 <body>
   <div class="container">
@@ -132,6 +131,55 @@
       { key: 'retroactivo', btnId: 'btn-retroactivo', periodId: null },
     ];
 
+    let clave = null;
+
+    // Los archivos publicados están cifrados: se descifran aquí y se entrega el PDF normal
+    function prepararDescarga(btn, filename) {
+      btn.href = '#';
+      btn.removeAttribute('download');
+      btn.onclick = async (e) => {
+        e.preventDefault();
+        if (!clave || btn.dataset.ocupado) return;
+        btn.dataset.ocupado = '1';
+        btn.style.opacity = '0.6';
+        try {
+          const r = await fetch('docs/downloads/' + filename + '.enc');
+          if (!r.ok) throw new Error('HTTP ' + r.status);
+          const pdf = await descifrar(clave, filename, new Uint8Array(await r.arrayBuffer()));
+          const url = URL.createObjectURL(new Blob([pdf], { type: 'application/pdf' }));
+          const a = document.createElement('a');
+          a.href = url;
+          a.download = filename;
+          document.body.appendChild(a);
+          a.click();
+          a.remove();
+          setTimeout(() => URL.revokeObjectURL(url), 60000);
+        } catch (err) {
+          console.error(err);
+          alert('No se pudo descargar el archivo. Revise su conexión e intente de nuevo.');
+        } finally {
+          delete btn.dataset.ocupado;
+          btn.style.opacity = '';
+        }
+      };
+    }
+
+    const deB64 = t => Uint8Array.from(atob(t), c => c.charCodeAt(0));
+
+    function descifrar(k, nombre, datos) {
+      return crypto.subtle.decrypt(
+        { name: 'AES-GCM', iv: datos.subarray(0, 12), additionalData: new TextEncoder().encode(nombre) },
+        k, datos.subarray(12));
+    }
+
+    async function derivarClave(password, cifrado) {
+      const base = await crypto.subtle.importKey(
+        'raw', new TextEncoder().encode(password), 'PBKDF2', false, ['deriveKey']);
+      return crypto.subtle.deriveKey(
+        { name: 'PBKDF2', hash: 'SHA-256', salt: deB64(cifrado.salt), iterations: cifrado.iteraciones },
+        base, { name: 'AES-GCM', length: 256 }, false, ['decrypt']);
+    }
+
     function aplicarMes(periodo) {
       // periodo: { mes, nomina1, nomina2, prima1, prima2, retroactivo }
       for (const t of TIPOS) {
@@ -139,8 +187,7 @@
         const btn = document.getElementById(t.btnId);
         if (!btn) continue;
         if (filename) {
-          btn.href = 'docs/downloads/' + filename;
-          btn.setAttribute('download', filename);
+          prepararDescarga(btn, filename);
           if (t.periodId) {
             const p = document.getElementById(t.periodId);
             if (p) p.textContent = extraerMes(filename, t.key);
@@ -158,8 +205,7 @@
 
     function crearBoton(tipo, filename, history) {
       const a = document.createElement('a');
-      a.href = 'docs/downloads/' + filename;
-      a.setAttribute('download', filename);
+      prepararDescarga(a, filename);
       a.className = 'file-btn history-btn ' + (tipo === 'retroactivo' ? 'retroactivo' : (tipo.includes('prima') ? 'prima-btn' : 'colilla-btn'));
       a.innerHTML = ICONO +
         '<div class="file-btn-text">' +
@@ -230,60 +276,69 @@
       construirHistorial(manifest.historial);
     }
 
-    fetch('docs/downloads/manifest.json?t=' + Date.now())
-      .then(r => r.json())
-      .then(aplicarManifesto)
-      .catch(() => {
-        // Fallback: colillas with static links
-        const n1 = document.getElementById('btn-nomina1');
-        const n2 = document.getElementById('btn-nomina2');
-        n1.href = 'docs/downloads/nomina1-agosto-2026.pdf';
-        n2.href = 'docs/downloads/nomina2-agosto-2026.pdf';
-        n1.style.display = 'flex';
-        n2.style.display = 'flex';
-      });
-  </script>
+    async function cargarManifest() {
+      const r = await fetch('docs/downloads/manifest.json?t=' + Date.now());
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      const manifest = await r.json();
+      if (!manifest.cifrado) throw new Error('Manifest sin cifrar');
+      return manifest;
+    }
 
-  <script>
-    (function() {
-      var _0x4a = HTML_PASSWORD;
-      var _0x2f = function(_0x1) {
-        var _0x2 = 0;
-        for (var _0x3 = 0; _0x3 < _0x1.length; _0x3++) {
-          _0x2 = (_0x2 << 5) - _0x2 + _0x1.charCodeAt(_0x3);
-          _0x2 = _0x2 & _0x2;
+    function mostrarError(mensaje) {
+      const input = document.getElementById('passwordInput');
+      const error = document.getElementById('errorMsg');
+      error.textContent = mensaje;
+      input.classList.add('error');
+      error.classList.add('show');
+      setTimeout(() => {
+        input.classList.remove('error');
+        error.classList.remove('show');
+      }, 4000);
+    }
+
+    async function acceder() {
+      const boton = document.querySelector('.submit-btn');
+      if (boton.disabled) return;
+      boton.disabled = true;
+      boton.textContent = 'Verificando...';
+      try {
+        let manifest;
+        try {
+          manifest = await cargarManifest();
+        } catch (err) {
+          console.error(err);
+          mostrarError('No se pudo cargar la información. Intente en unos minutos.');
+          return;
         }
-        return Math.abs(_0x2);
-      };
-
-      window.verificarPassword = function(e) {
-        e.preventDefault();
-        var _0x1 = document.getElementById('passwordInput').value;
-        var _0x5 = _0x2f(_0x1);
-        var _0x6 = _0x2f(_0x4a);
-
-        if (_0x5 === _0x6) {
-          document.getElementById('passwordForm').style.display = 'none';
-          document.querySelector('.subtitle').style.display = 'none';
-          document.getElementById('filesContainer').classList.add('show');
-          document.getElementById('infoContainer').style.display = 'block';
-          document.getElementById('iconContainer').innerHTML = '<svg viewBox="0 0 24 24"><path d="M19 9h-4V3H9v6H5l7 7 7-7zM5 18v2h14v-2H5z"/></svg>';
-          if (window.__tieneHistorial) {
-            document.getElementById('historyToggle').style.display = 'flex';
-          }
-        } else {
-          var _0x7 = document.getElementById('passwordInput');
-          var _0x8 = document.getElementById('errorMsg');
-          _0x7.classList.add('error');
-          _0x8.classList.add('show');
-          setTimeout(function() {
-            _0x7.classList.remove('error');
-            _0x8.classList.remove('show');
-          }, 2000);
+        // La contraseña es correcta solo si logra descifrar el verificador
+        const k = await derivarClave(document.getElementById('passwordInput').value, manifest.cifrado);
+        try {
+          await descifrar(k, 'verificador', deB64(manifest.cifrado.verificador));
+        } catch {
+          mostrarError('Contraseña incorrecta');
+          return;
         }
-        return false;
-      };
-    })();
+        clave = k;
+        document.getElementById('passwordInput').value = '';
+        aplicarManifesto(manifest);
+        document.getElementById('passwordForm').style.display = 'none';
+        document.querySelector('.subtitle').style.display = 'none';
+        document.getElementById('filesContainer').classList.add('show');
+        document.getElementById('infoContainer').style.display = 'block';
+        if (window.__tieneHistorial) {
+          document.getElementById('historyToggle').style.display = 'flex';
+        }
+      } finally {
+        boton.disabled = false;
+        boton.textContent = 'Acceder';
+      }
+    }
+
+    function verificarPassword(e) {
+      e.preventDefault();
+      acceder();
+      return false;
+    }
   </script>
 </body>
 </html>

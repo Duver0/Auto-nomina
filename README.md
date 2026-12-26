@@ -10,7 +10,9 @@ El portal PSP (`srvpsp.policia.gov.co:8443`) expone colillas de nómina para pen
 2. Selección del período y tipo de nómina desde dropdowns
 3. Generación del reporte y captura del PDF resultante
 4. Almacenamiento local en `output/`
-5. Copia a `docs/downloads/` para distribución via GitHub Pages
+5. Cifrado (AES-256) y publicación en `docs/downloads/` via GitHub Pages
+
+Cada ejecución revisa los últimos 4 meses y descarga solo las colillas que falten.
 
 ### Documentos descargados
 
@@ -91,15 +93,24 @@ El workflow `.github/workflows/descargar-nomina.yml` ejecuta el script automáti
 |---|---|
 | `NOMINA_USERNAME` | Usuario del portal PSP |
 | `NOMINA_PASSWORD` | Contraseña del portal PSP |
+| `NOMINA_HTML_PASSWORD` | Contraseña de la web; con ella se cifran los PDFs |
+| `NOMINA_HTML_PASSWORD_ANTERIOR` | Solo al cambiar la contraseña: la contraseña previa |
+
+### Cambiar la contraseña de la web
+
+1. Crea `NOMINA_HTML_PASSWORD_ANTERIOR` con la contraseña actual.
+2. Pon la nueva en `NOMINA_HTML_PASSWORD`.
+3. Ejecuta el workflow manualmente: vuelve a cifrar todos los archivos.
+4. Borra `NOMINA_HTML_PASSWORD_ANTERIOR`.
 
 ## PWA de distribución
 
-`docs/` contiene una PWA estática protegida con contraseña que permite descargar los PDFs generados por el CI:
+`docs/` contiene una PWA estática protegida con contraseña que permite descargar los PDFs generados por el CI. Los archivos publicados están cifrados y se descifran en el navegador; la página no contiene la contraseña:
 
 - `index.html` — página principal (en raíz)
 - `css/styles.css` — estilos (en raíz)
 - `sw.js` — service worker (en raíz)
-- `docs/downloads/` — PDFs generados por el workflow
+- `docs/downloads/` — PDFs cifrados (`.pdf.enc`)
 - `docs/manifest.json` — PWA manifest
 
 ## Estructura del proyecto
@@ -111,11 +122,11 @@ Auto-nomina/
 ├── sw.js                  # Service worker (PWA)
 ├── docs/
 │   ├── manifest.json      # PWA manifest
-│   └── downloads/         # PDFs del CI
+│   └── downloads/         # PDFs cifrados
 ├── src/
 │   ├── domain/            # Entidades y casos de uso (DDD skeleton)
 │   ├── infrastructure/    # Implementación Playwright
-│   ├── presentation/cli/  # CLI: descargar.js
+│   ├── presentation/cli/  # CLI: descargar.js y publicar.js
 │   └── shared/config/     # Configuración centralizada
 ├── .github/workflows/     # GitHub Actions
 ├── .env.example          # Plantilla de configuración

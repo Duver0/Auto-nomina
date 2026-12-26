@@ -1,1 +1,0 @@
-const HTML_PASSWORD = '31160798';

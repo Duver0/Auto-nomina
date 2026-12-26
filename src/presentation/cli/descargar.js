@@ -4,7 +4,10 @@ const path = require('path');
 
 const config = require('../../shared/config');
 const OUTPUT_PATH = './output';
+const PUBLIC_PATH = './docs/downloads';
 const MAX_RETRIES = 2;
+// Cuántos meses hacia atrás se revisan para recuperar colillas que falten
+const MESES_A_REVISAR = 4;
 
 const CREDENTIALS = {
   username: process.env.NOMINA_USERNAME,
@@ -45,49 +48,45 @@ async function withRetry(fn, label) {
   return null;
 }
 
-// textFilter: regex to match desired dropdown item, or null to pick most recent (nth 1)
-async function downloadNomina(page, option, filePrefix, textFilter, downloadPath) {
-  const label = textFilter ? textFilter.toString() : `opción ${option}`;
-  console.log(`\n${'='.repeat(50)}`);
-  console.log(`📥 DESCARGANDO: ${filePrefix.toUpperCase()} (v_p=${option})`);
-  console.log('='.repeat(50));
+const DROPDOWN = '#ctl00_ContentPlaceHolder1_ddlNomina_chosen';
 
+function yaExiste(filename) {
+  return [
+    path.join(OUTPUT_PATH, filename),
+    path.join(PUBLIC_PATH, filename),
+    path.join(PUBLIC_PATH, `${filename}.enc`),
+  ].some(f => fs.existsSync(f));
+}
+
+async function abrirDropdown(page, option) {
   const url = `/frm_rpt_nomina.aspx?v_p=${option}`;
   console.log(`🔄 Navegando a ${url}...`);
   await page.goto(config.baseUrl + url, { waitUntil: 'domcontentloaded' });
   await page.waitForTimeout(3000);
-
-  console.log('🔽 Abriendo dropdown Chosen...');
-  await page.locator('#ctl00_ContentPlaceHolder1_ddlNomina_chosen a.chosen-single').click();
+  await page.locator(`${DROPDOWN} a.chosen-single`).click();
   await page.waitForTimeout(2000);
+  return page.locator(`${DROPDOWN} .chosen-results li`);
+}
 
-  const items = page.locator('#ctl00_ContentPlaceHolder1_ddlNomina_chosen .chosen-results li');
-  const count = await items.count();
+// Nombres de los períodos del portal, del más reciente al más antiguo
+async function listarPeriodos(page, option) {
+  const items = await abrirDropdown(page, option);
+  const textos = (await items.allTextContents()).map(t => t.trim());
+  if (!textos.some(t => /\d{4}/.test(t))) throw new Error('El portal no mostró ningún período');
+  return textos;
+}
 
-  let targetItem = null;
-  let periodoNombre = null;
+async function downloadNomina(page, option, filePrefix, periodoNombre, downloadPath) {
+  console.log(`\n${'='.repeat(50)}`);
+  console.log(`📥 DESCARGANDO: ${filePrefix.toUpperCase()} (v_p=${option}) ${periodoNombre}`);
+  console.log('='.repeat(50));
 
-  if (textFilter) {
-    // Scan all items for first match (dropdown is ordered most-recent first)
-    for (let i = 0; i < count; i++) {
-      const text = await items.nth(i).textContent();
-      if (textFilter.test(text)) {
-        targetItem = items.nth(i);
-        periodoNombre = text.trim();
-        break;
-      }
-    }
-    if (!targetItem) {
-      console.log(`   ⚠️ No se encontró item que coincida con: ${label}`);
-      return null;
-    }
-  } else {
-    targetItem = items.nth(1);
-    periodoNombre = (await targetItem.textContent()).trim();
-  }
-
+  const items = await abrirDropdown(page, option);
+  const textos = (await items.allTextContents()).map(t => t.trim());
+  const indice = textos.indexOf(periodoNombre);
+  if (indice === -1) throw new Error(`Ya no aparece el período ${periodoNombre}`);
+  const targetItem = items.nth(indice);
   const periodoCodigo = extraerPeriodo(periodoNombre);
-  console.log(`   ✓ Período encontrado: ${periodoNombre}`);
 
   console.log('🔽 Seleccionando opción...');
   await targetItem.click();
@@ -205,27 +204,46 @@ async function main() {
 
   await loginWithRetry();
 
-  async function descargarWrapper(option, filePrefix, textFilter) {
-    return withRetry(() => downloadNomina(page, option, filePrefix, textFilter, OUTPUT_PATH), filePrefix);
+  const fallos = [];
+
+  // Descarga los períodos que coincidan con el filtro y aún no estén guardados
+  async function descargarFaltantes(option, filePrefix, periodos, filtro, cantidad) {
+    const candidatos = periodos.filter(t => filtro.test(t)).slice(0, cantidad);
+    if (!candidatos.length) console.log(`   ⚠️ ${filePrefix}: no hay períodos en el portal`);
+    for (const periodo of candidatos) {
+      const filename = `${filePrefix}-${extraerPeriodo(periodo)}.pdf`;
+      if (yaExiste(filename)) {
+        console.log(`   ✓ Ya guardado: ${filename}`);
+        continue;
+      }
+      const ok = await withRetry(
+        () => downloadNomina(page, option, filePrefix, periodo, OUTPUT_PATH), filename);
+      if (!ok) fallos.push(filename);
+    }
+    return candidatos.length;
   }
 
-  // Colillas ordinarias
-  await descargarWrapper('1', 'nomina1', null);
-  await descargarWrapper('2', 'nomina2', null);
-
-  // Prima de servicio / navidad (ambas pensiones)
-  // Coincide con cualquier prima de pensionados: PRIMA DE NAVIDAD o PRIMA DE SERVICIO
-  // El dropdown ya viene ordenado por fecha, tomamos el primero
+  const filtroMensual = /PROCESO MENSUAL DE PENSIONADOS/i;
+  // Cualquier prima de pensionados: PRIMA DE NAVIDAD o PRIMA DE SERVICIO
   const filtroPrima = /PRIMA DE .*PENSIONADOS-TEGEN/i;
-  await descargarWrapper('1', 'prima1', filtroPrima);
-  await descargarWrapper('2', 'prima2', filtroPrima);
-
-  // Retroactivo (solo pensión 2 — no existe en v_p=1)
   const filtroRetroactivo = /NOMINA\s+DE\s+RETROACTIVO\s+DE\s+PENSIONADOS-TEGEN/i;
-  await descargarWrapper('2', 'retroactivo', filtroRetroactivo);
 
-  console.log('\n✅ Proceso completado!');
+  for (const option of ['1', '2']) {
+    const periodos = await withRetry(() => listarPeriodos(page, option), `períodos v_p=${option}`);
+    if (!periodos) {
+      fallos.push(`lista de períodos v_p=${option}`);
+      continue;
+    }
+    const mensuales = await descargarFaltantes(option, `nomina${option}`, periodos, filtroMensual, MESES_A_REVISAR);
+    if (!mensuales) fallos.push(`nomina${option}`);
+    await descargarFaltantes(option, `prima${option}`, periodos, filtroPrima, 1);
+    // Retroactivo: solo pensión 2 — no existe en v_p=1
+    if (option === '2') await descargarFaltantes(option, 'retroactivo', periodos, filtroRetroactivo, 1);
+  }
+
   await browser.close();
+  if (fallos.length) throw new Error(`No se pudo descargar: ${fallos.join(', ')}`);
+  console.log('\n✅ Proceso completado!');
 }
 
 main().catch(error => {
