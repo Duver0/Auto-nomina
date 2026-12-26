@@ -1,25 +1,30 @@
 {
+  "cifrado": {
+    "salt": "TB+TbxaQxNqVuoEMpWqPyQ==",
+    "iteraciones": 600000,
+    "verificador": "sCX9shTUuwlZq2DlqGFR0npQTsGqutAqvWeuGK41AOTx5kaYIfHM"
+  },
   "actual": {
-    "mes": "Octubre 2026",
-    "nomina1": "nomina1-octubre-2026.pdf",
-    "nomina2": "nomina2-octubre-2026.pdf",
-    "prima1": "prima1-junio-2026.pdf",
-    "prima2": "prima2-junio-2026.pdf",
+    "mes": "Diciembre 2026",
+    "nomina1": "nomina1-diciembre-2026.pdf",
+    "nomina2": "nomina2-diciembre-2026.pdf",
+    "prima1": "prima1-diciembre-2026.pdf",
+    "prima2": "prima2-diciembre-2026.pdf",
     "retroactivo": "retroactivo-abril-2026.pdf"
   },
   "historial": [
     {
-      "mes": "Septiembre 2026",
-      "nomina1": "nomina1-septiembre-2026.pdf",
-      "nomina2": "nomina2-septiembre-2026.pdf",
+      "mes": "Noviembre 2026",
+      "nomina1": "nomina1-noviembre-2026.pdf",
+      "nomina2": "nomina2-noviembre-2026.pdf",
       "prima1": null,
       "prima2": null,
       "retroactivo": null
     },
     {
-      "mes": "Agosto 2026",
-      "nomina1": "nomina1-agosto-2026.pdf",
-      "nomina2": "nomina2-agosto-2026.pdf",
+      "mes": "Octubre 2026",
+      "nomina1": "nomina1-octubre-2026.pdf",
+      "nomina2": "nomina2-octubre-2026.pdf",
       "prima1": null,
       "prima2": null,
       "retroactivo": null
